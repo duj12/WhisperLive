@@ -73,7 +73,7 @@ class Client:
         self.uid = str(uuid.uuid4())
         self.waiting = False
         self.last_response_received = None
-        self.disconnect_if_no_response_for = 15
+        self.disconnect_if_no_response_for = 5
         self.language = lang
         self.model = model
         self.server_error = False
@@ -126,6 +126,11 @@ class Client:
         self.transcript = []
         self.translated_transcript = []
         print("[INFO]: * recording")
+        # metrics
+        self.first_token_time = None
+        self.start_stream_time = None
+        self.first_token_latency = None
+        self.audio_duration = None
 
     def handle_status_messages(self, message_data):
         """Handles server status messages."""
@@ -141,6 +146,11 @@ class Client:
 
     def process_segments(self, segments, translated=False):
         """Processes transcript segments."""
+        if self.first_token_time is None:
+            self.first_token_time = time.time()
+            if self.start_stream_time:
+                self.first_token_latency = self.first_token_time - self.start_stream_time
+
         text = []
         for i, seg in enumerate(segments):
             if not text or text[-1] != seg["text"]:
@@ -452,6 +462,11 @@ class TranscriptionTeeClient:
 
         # read audio and create pyaudio stream
         with wave.open(filename, "rb") as wavfile:
+            duration = wavfile.getnframes() / float(wavfile.getframerate())
+            for client in self.clients:
+                client.audio_duration = duration
+                client.start_stream_time = time.time()
+            
             if self.mute_audio_playback:
                 self.stream = None
             else:
@@ -474,11 +489,15 @@ class TranscriptionTeeClient:
                     audio_array = self.bytes_to_float_array(data)
                     self.multicast_packet(audio_array.tobytes())
                     if self.mute_audio_playback:
-                        time.sleep(chunk_duration)
+                        pass
+                        # time.sleep(chunk_duration)
+                        # time.sleep(0.02)
                     else:
                         self.stream.write(data)
     
                 wavfile.close()
+                
+                total_time = time.time() - self.clients[0].start_stream_time
 
                 for client in self.clients:
                     client.wait_before_disconnect()
@@ -486,7 +505,12 @@ class TranscriptionTeeClient:
                 self.write_all_clients_srt()
                 if self.stream:
                     self.stream.close()
-                self.close_all_clients()
+                self.close_all_clients()                
+                
+                rtf = total_time / self.clients[0].audio_duration if self.clients[0].audio_duration else float('nan')
+                print(f"[METRIC] Audio duration: {duration:.2f} seconds")
+                print(f"[METRIC] Transcription total time: {total_time:.3f} s, RealTimeFactor: {rtf:.3f}")
+                print(f"[METRIC] First token latency: {self.clients[0].first_token_latency:.3f} seconds")
 
             except KeyboardInterrupt:
                 wavfile.close()
