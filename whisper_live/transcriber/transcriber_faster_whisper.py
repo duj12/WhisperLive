@@ -825,7 +825,7 @@ class WhisperModel:
         duration = audio.shape[0] / sampling_rate
         duration_after_vad = duration
 
-        self.logger.info(
+        self.logger.debug(
             "Processing audio with duration %s", format_timestamp(duration)
         )
 
@@ -839,7 +839,7 @@ class WhisperModel:
             audio = np.concatenate(audio_chunks, axis=0)
             duration_after_vad = audio.shape[0] / sampling_rate
 
-            self.logger.info(
+            self.logger.debug(
                 "VAD filter removed %s of audio",
                 format_timestamp(duration - duration_after_vad),
             )
